@@ -11,7 +11,7 @@ const Logic = (() => {
     lapseInterval: 1,       // 間違えた後の間隔(日)
     maxInterval: 60,        // 間隔の上限(日)
     reviewLimit: 5,         // 1セッションの復習の最大数
-    newPerSession: 5,       // 1セッションの新規問題の最大数
+    newPerSession: 8,       // 1セッションの新規問題の最大数
     retryLimit: 1,          // 同じセッションでの再出題は1回まで
     sessionsCap: 200,
     reviewLogCap: 2000,
@@ -142,21 +142,27 @@ const Logic = (() => {
   const cardMap = content => { const m = {}; content.cards.forEach(c => { m[c.id] = c; }); return m; };
   const lessonById = (content, id) => content.lessons.find(l => l.id === id) || null;
 
+  // 完了済みレッスンに、あとから追加された未回答の問題(復習の枠で出す)
+  function addedCards(state, content) {
+    return content.lessons.filter(l => state.lessonRecords[l.id])
+      .reduce((all, l) => all.concat(l.cardIds.filter(id => !state.progress[id])), []);
+  }
   function selectReviews(state, content, today, limit) {
     const cm = cardMap(content);
-    return Object.keys(state.progress)
+    const due = Object.keys(state.progress)
       .filter(id => cm[id] && state.progress[id].dueDate <= today)
       .sort((a, b) => {
         const pa = state.progress[a], pb = state.progress[b];
         if (pa.dueDate !== pb.dueDate) return pa.dueDate < pb.dueDate ? -1 : 1;
         if (pa.lapses !== pb.lapses) return pb.lapses - pa.lapses;
         return a < b ? -1 : 1;
-      })
-      .slice(0, limit);
+      });
+    return due.concat(addedCards(state, content).filter(id => cm[id])).slice(0, limit);
   }
   function dueCount(state, content, onOrBefore) {
     const cm = cardMap(content);
-    return Object.keys(state.progress).filter(id => cm[id] && state.progress[id].dueDate <= onOrBefore).length;
+    return Object.keys(state.progress).filter(id => cm[id] && state.progress[id].dueDate <= onOrBefore).length +
+      addedCards(state, content).filter(id => cm[id]).length;
   }
 
   /* ---------- レッスン ---------- */
