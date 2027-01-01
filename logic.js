@@ -11,7 +11,7 @@ const Logic = (() => {
     lapseInterval: 1,       // 間違えた後の間隔(日)
     maxInterval: 60,        // 間隔の上限(日)
     reviewLimit: 5,         // 1セッションの復習の最大数
-    newPerSession: 8,       // 1セッションの新規問題の最大数
+    newPerSession: 18,       // 1セッションの新規問題の最大数
     retryLimit: 1,          // 同じセッションでの再出題は1回まで
     sessionsCap: 200,
     reviewLogCap: 2000,

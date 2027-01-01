@@ -11,7 +11,7 @@
   let state = null;
   let saveOk = true;
   let loadNotice = '';
-  let ui = { screen: 'home', courseId: null, modal: null, panel: null, exportText: '', msg: null };
+  let ui = { screen: 'home', courseId: null, modal: null, panel: null, exportText: '', msg: null, groups: {} };
   let S = null; // セッション
 
   const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
@@ -194,7 +194,13 @@
     const c = courseOf(ui.courseId);
     const p = Logic.courseProgress(state, content, c.id);
     let curMarked = false;
-    const rows = Logic.courseLessons(content, c.id).map(l => {
+    // レッスンに group(任意項目)があるコースは、グループで絞り込める
+    const lessons = Logic.courseLessons(content, c.id);
+    const groups = [...new Set(lessons.map(l => l.group).filter(Boolean))];
+    const sel = groups.includes(ui.groups[c.id]) ? ui.groups[c.id] : '';
+    const gbtn = (name, label, list) => `<button data-action="group" data-group="${esc(name)}" aria-pressed="${sel === name}"><span>${esc(label)}</span><small>完了 ${list.filter(l => Logic.isLessonDone(state, l)).length}/${list.length}</small></button>`;
+    const filter = groups.length > 1 ? `<div class="groups" role="group" aria-label="グループを選ぶ">${gbtn('', 'すべて', lessons)}${groups.map(g => gbtn(g, g, lessons.filter(l => l.group === g))).join('')}</div>` : '';
+    const rows = lessons.filter(l => !sel || l.group === sel).map(l => {
       const done = Logic.isLessonDone(state, l);
       const unlocked = Logic.isUnlocked(state, l);
       const rec = state.lessonRecords[l.id];
@@ -213,7 +219,7 @@
     }).join('');
     return `<div class="screen themed" style="${tint(c)}">
       <div class="top"><button class="iconbtn" data-action="home" aria-label="ホームへ戻る">‹</button>${icon(c)}<h1>${esc(c.title)}<span class="sub">${p.answered}/${p.total}問 ・ ${p.pct}%</span></h1></div>
-      <div class="scroll"><p class="note">${esc(c.desc)}。レッスンは上から順に開きます。</p>${rows}</div>
+      <div class="scroll"><p class="note">${esc(c.desc)}。${lessons.every(l => !l.unlockCondition || l.unlockCondition.type === 'none') ? 'どのレッスンからでも始められます' : (filter ? 'グループごとに、' : 'レッスンは') + '上から順に開きます'}。</p>${filter}${rows}</div>
     </div>`;
   }
 
@@ -354,7 +360,10 @@
     const tomorrow = Logic.dueCount(state, view(), Logic.addDays(td, 1));
     const lesson = S.plan.lessonId ? lessonOf(S.plan.lessonId) : null;
     const lessonDone = lesson && Logic.isLessonDone(state, lesson);
-    const next = Logic.pickNextLesson(state, view(), null);
+    // グループのあるレッスンのあとは、同じグループの次へ進む
+    const sameGroup = lesson && lesson.group ? Logic.courseLessons(content, lesson.courseId).find(l => l.group === lesson.group &&
+      Logic.isUnlocked(state, l) && !Logic.isLessonDone(state, l) && Logic.lessonCardsToAsk(state, content, l.id).length) : null;
+    const next = sameGroup || Logic.pickNextLesson(state, view(), null);
     const line = (name, p) => p.total ? `<div class="meta">${name}: ${p.correct}/${p.total}問 正解</div>` : '';
     const rate = sm.total ? Math.round(sm.correct / sm.total * 100) : 0;
     const miss = sm.total - sm.correct;
@@ -374,7 +383,7 @@
           <div>${tomorrow ? `明日までに <b>${tomorrow}問</b> が復習の対象になります。` : '明日までの復習はありません。'}</div></div>
         ${wrong.length ? `<div class="sect">まちがえた問題</div>` + wrong.map(c => `<div class="card"><div class="wrong"><div>${esc(c.prompt)}</div><div class="a">正解: ${esc(answerText(c))}</div><div class="note">${esc(c.explanation)}</div></div></div>`).join('') : '<div class="card">全問正解でした。</div>'}
       </div>
-      <div class="dock">${next ? '<button class="btn btn-primary" data-action="start-lesson-only">続けて次のレッスン</button>' : ''}
+      <div class="dock">${next ? '<button class="btn btn-primary" data-action="start-lesson-only" data-id="' + (sameGroup ? sameGroup.id : '') + '">続けて次のレッスン</button>' : ''}
         <button class="btn ${next ? 'btn-ghost' : 'btn-primary'}" data-action="home">ホームへ</button></div></div>`;
   }
 
@@ -478,7 +487,8 @@
       case 'start-review': return startSession({ mode: 'review' });
       case 'start-course': return startSession({ mode: 'full', courseId: d.id });
       case 'start-lesson': return startSession({ mode: 'full', lessonId: d.id });
-      case 'start-lesson-only': return startSession({ mode: 'lesson' });
+      case 'start-lesson-only': return startSession({ mode: 'lesson', lessonId: d.id || undefined });
+      case 'group': ui.groups[ui.courseId] = d.group; return render();
       case 'quit':
         return openModal('途中でやめますか?', '答えた分の記録は保存されています。', [
           { label: 'やめてホームへ', kind: 'btn-danger', fn: () => go('home') }, { label: '続ける', kind: 'btn-primary' }]);
